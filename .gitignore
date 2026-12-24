@@ -1,0 +1,18 @@
+# Secrets and local env
+.env
+.env.local
+.env.*
+!.env.example
+!.env.*.example
+
+# Runtime data
+var/
+uploads/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~
