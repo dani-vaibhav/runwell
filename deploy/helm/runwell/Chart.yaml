@@ -1,0 +1,6 @@
+apiVersion: v2
+name: runwell
+description: Runwell operations knowledge assistant
+type: application
+version: 0.12.0
+appVersion: "0.12.0-m12"

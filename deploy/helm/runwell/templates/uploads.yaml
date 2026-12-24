@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: runwell-uploads
+  namespace: {{ include "runwell.namespace" . }}
+  labels:
+    app.kubernetes.io/name: runwell
+    {{- include "runwell.labels" . | nindent 4 }}
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: {{ .Values.uploads.size }}

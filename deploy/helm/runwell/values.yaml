@@ -1,0 +1,71 @@
+namespace: runwell
+
+image:
+  api: runwell-api:dev
+  frontend: runwell-frontend:dev
+  postgres: pgvector/pgvector:pg16
+  pullPolicy: IfNotPresent
+
+frontend:
+  replicaCount: 2
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 4
+    cpuUtilization: 70
+
+api:
+  replicaCount: 1
+
+worker:
+  replicaCount: 1
+
+config:
+  appEnv: development
+  publicOrigin: http://runwell.localhost
+  aiProvider: mock
+  logLevel: info
+  ollamaBaseURL: http://host.k3d.internal:11434
+  ollamaChatModel: gemma3:latest
+  ollamaEmbeddingModel: nomic-embed-text
+  fileStorageDir: /var/lib/runwell/uploads
+  embeddingDimensions: "32"
+  preprocessVersion: v1
+  cookieSecure: "false"
+  authBootstrap: "true"
+  sessionIdleTimeout: 30m
+  sessionAbsoluteTimeout: 12h
+  uploadRateLimit: "30"
+  chatRateLimit: "60"
+  rateLimitWindow: 1m
+
+secrets:
+  create: true
+  existingSecret: runwell-secret
+  postgresUser: runwell
+  postgresPassword: runwell
+  postgresDB: runwell
+  databaseURL: postgres://runwell:runwell@postgres:5432/runwell?sslmode=disable
+  sessionSecret: local-dev-session-secret
+  authBootstrapPassword: runwell-dev
+  openaiAPIKey: ""
+
+ingress:
+  enabled: true
+  className: traefik
+  host: runwell.localhost
+
+networkPolicy:
+  enabled: true
+  allowHTTPSEgress: false
+
+nodeSelector:
+  frontend: frontend
+  backend: backend
+  data: data
+
+uploads:
+  size: 1Gi
+
+postgres:
+  storage: 1Gi

@@ -1,0 +1,27 @@
+name: cd
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Lint and render the Helm chart
+        run: |
+          helm lint ./deploy/helm/runwell
+          helm template runwell ./deploy/helm/runwell -f ./deploy/helm/runwell/values-local.yaml >/tmp/runwell-local.yaml
+          helm template runwell ./deploy/helm/runwell -f ./deploy/helm/runwell/values-production.yaml >/tmp/runwell-production.yaml
+      - name: Build release images
+        run: |
+          docker build -t runwell-api:cd ./backend
+          docker build -t runwell-frontend:cd ./frontend
+      - name: GitOps handoff
+        run: |
+          echo "Image publishing and Argo CD sync remain user-owned."
+          echo "Apply deploy/argocd/project.yaml and deploy/argocd/application.yaml after the chart is in your Git remote."

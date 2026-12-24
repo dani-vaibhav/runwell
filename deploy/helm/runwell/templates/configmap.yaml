@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: runwell-config
+  namespace: {{ include "runwell.namespace" . }}
+  labels:
+    app.kubernetes.io/name: runwell
+    {{- include "runwell.labels" . | nindent 4 }}
+data:
+  APP_ENV: {{ .Values.config.appEnv | quote }}
+  HTTP_ADDR: ":8080"
+  PUBLIC_ORIGIN: {{ .Values.config.publicOrigin | quote }}
+  AI_PROVIDER: {{ .Values.config.aiProvider | quote }}
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  OLLAMA_BASE_URL: {{ .Values.config.ollamaBaseURL | quote }}
+  OLLAMA_CHAT_MODEL: {{ .Values.config.ollamaChatModel | quote }}
+  OLLAMA_EMBEDDING_MODEL: {{ .Values.config.ollamaEmbeddingModel | quote }}
+  FILE_STORAGE_DIR: {{ .Values.config.fileStorageDir | quote }}
+  EMBEDDING_DIMENSIONS: {{ .Values.config.embeddingDimensions | quote }}
+  PREPROCESS_VERSION: {{ .Values.config.preprocessVersion | quote }}
+  COOKIE_SECURE: {{ .Values.config.cookieSecure | quote }}
+  AUTH_BOOTSTRAP: {{ .Values.config.authBootstrap | quote }}
+  SESSION_IDLE_TIMEOUT: {{ .Values.config.sessionIdleTimeout | quote }}
+  SESSION_ABSOLUTE_TIMEOUT: {{ .Values.config.sessionAbsoluteTimeout | quote }}
+  UPLOAD_RATE_LIMIT: {{ .Values.config.uploadRateLimit | quote }}
+  CHAT_RATE_LIMIT: {{ .Values.config.chatRateLimit | quote }}
+  RATE_LIMIT_WINDOW: {{ .Values.config.rateLimitWindow | quote }}

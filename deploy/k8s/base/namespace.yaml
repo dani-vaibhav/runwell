@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: runwell
+  labels:
+    app.kubernetes.io/name: runwell
+    app.kubernetes.io/part-of: runwell

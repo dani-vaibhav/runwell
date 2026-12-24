@@ -1,0 +1,13 @@
+# Local k3d defaults. Mock providers keep the cluster independent of Ollama.
+config:
+  appEnv: development
+  publicOrigin: http://runwell.localhost
+  aiProvider: mock
+  cookieSecure: "false"
+  authBootstrap: "true"
+
+secrets:
+  create: true
+
+networkPolicy:
+  allowHTTPSEgress: false

@@ -1,0 +1,23 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: runwell
+  namespace: argocd
+spec:
+  project: runwell
+  source:
+    repoURL: https://github.com/dani-vaibhav/runwell.git
+    targetRevision: main
+    path: deploy/helm/runwell
+    helm:
+      valueFiles:
+        - values-local.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: runwell
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

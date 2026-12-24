@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ include "runwell.namespace" . }}
+  labels:
+    app.kubernetes.io/name: runwell
+    {{- include "runwell.labels" . | nindent 4 }}

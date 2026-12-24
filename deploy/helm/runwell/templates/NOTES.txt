@@ -1,0 +1,13 @@
+Runwell is packaged as a Helm chart.
+
+Same-origin UI: {{ .Values.config.publicOrigin }}
+AI provider: {{ .Values.config.aiProvider }}
+
+Local k3d:
+  helm upgrade --install runwell ./deploy/helm/runwell -n {{ include "runwell.namespace" . }} --create-namespace --force-conflicts -f ./deploy/helm/runwell/values-local.yaml
+
+Production:
+  create Secret {{ .Values.secrets.existingSecret }} first, then
+  helm upgrade --install runwell ./deploy/helm/runwell -n {{ include "runwell.namespace" . }} --create-namespace -f ./deploy/helm/runwell/values-production.yaml
+
+Git operations and image publishing remain user-owned.

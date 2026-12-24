@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - serviceaccounts.yaml
+  - configmap.yaml
+  - secret.yaml
+  - networkpolicy.yaml
+  - frontend.yaml
+  - postgres.yaml
+  - uploads.yaml
+  - migrate-job.yaml
+  - api.yaml
+  - worker.yaml
+  - ingress.yaml
+  - hpa.yaml

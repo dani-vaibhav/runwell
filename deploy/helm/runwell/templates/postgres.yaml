@@ -1,0 +1,104 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: {{ include "runwell.namespace" . }}
+  labels:
+    app.kubernetes.io/name: runwell-postgres
+    {{- include "runwell.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/name: runwell-postgres
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: runwell-postgres
+  namespace: {{ include "runwell.namespace" . }}
+  labels:
+    app.kubernetes.io/name: runwell-postgres
+    {{- include "runwell.labels" . | nindent 4 }}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: runwell-postgres
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: runwell-postgres
+        app.kubernetes.io/part-of: runwell
+    spec:
+      serviceAccountName: runwell-postgres
+      automountServiceAccountToken: false
+      nodeSelector:
+        runwell.io/pool: {{ .Values.nodeSelector.data }}
+      tolerations:
+        - key: runwell.io/pool
+          operator: Equal
+          value: data
+          effect: NoSchedule
+      securityContext:
+        fsGroup: 999
+        runAsNonRoot: true
+        runAsUser: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: postgres
+          image: {{ .Values.image.postgres }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "runwell.secretName" . }}
+                  key: POSTGRES_USER
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "runwell.secretName" . }}
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "runwell.secretName" . }}
+                  key: POSTGRES_DB
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "runwell", "-d", "runwell"]
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-U", "runwell", "-d", "runwell"]
+            periodSeconds: 10
+          securityContext:
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: {{ .Values.postgres.storage }}

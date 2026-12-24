@@ -1,0 +1,59 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24.x"
+      - name: Test without paid APIs
+        run: go test ./...
+      - name: Build
+        run: |
+          go build -o /tmp/runwell-api ./cmd/api
+          go build -o /tmp/runwell-worker ./cmd/worker
+          go build -o /tmp/runwell-migrate ./cmd/migrate
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test -- --run
+      - run: npm run build
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: helm lint ./deploy/helm/runwell
+      - run: helm template runwell ./deploy/helm/runwell -f ./deploy/helm/runwell/values-local.yaml >/dev/null
+      - run: helm template runwell ./deploy/helm/runwell -f ./deploy/helm/runwell/values-production.yaml >/dev/null
+
+  images:
+    runs-on: ubuntu-latest
+    needs: [backend, frontend, helm]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build API image
+        run: docker build -t runwell-api:ci ./backend
+      - name: Build frontend image
+        run: docker build -t runwell-frontend:ci ./frontend

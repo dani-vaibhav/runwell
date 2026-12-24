@@ -1,0 +1,85 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: runwell-worker
+  namespace: {{ include "runwell.namespace" . }}
+  labels:
+    app.kubernetes.io/name: runwell-worker
+    {{- include "runwell.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.worker.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: runwell-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: runwell-worker
+        app.kubernetes.io/part-of: runwell
+    spec:
+      serviceAccountName: runwell-worker
+      automountServiceAccountToken: false
+      nodeSelector:
+        runwell.io/pool: {{ .Values.nodeSelector.backend }}
+      securityContext:
+        fsGroup: 65532
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: worker
+          image: {{ .Values.image.api }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/runwell-worker"]
+          ports:
+            - containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: runwell-config
+            - secretRef:
+                name: {{ include "runwell.secretName" . }}
+          env:
+            - name: WORKER_HTTP_ADDR
+              value: ":8081"
+          volumeMounts:
+            - name: uploads
+              mountPath: /var/lib/runwell/uploads
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8081
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8081
+            periodSeconds: 10
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: 8081
+            periodSeconds: 2
+            failureThreshold: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+      volumes:
+        - name: uploads
+          persistentVolumeClaim:
+            claimName: runwell-uploads
+        - name: tmp
+          emptyDir: {}
