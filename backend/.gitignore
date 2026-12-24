@@ -1,0 +1,33 @@
+# Local env
+.env
+.env.local
+.env.*
+!.env.example
+!.env.*.example
+
+# Build output
+bin/
+vendor/
+*.exe
+*.dll
+*.so
+*.dylib
+runwell-api
+runwell-worker
+runwell-migrate
+
+# Test and coverage
+*.test
+*.out
+coverage.out
+coverage.html
+testdata/*.tmp
+
+# Delve / debugger
+__debug_bin
+__debug_bin.exe
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
