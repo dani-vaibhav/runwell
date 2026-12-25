@@ -137,6 +137,8 @@ func (s *Store) CompleteJob(_ context.Context, jobID, versionID string, chunks [
 		chunk := store.Chunk{
 			ID:                uuid.NewString(),
 			DocumentVersionID: version.ID,
+			DocumentID:        version.DocumentID,
+			CollectionID:      version.CollectionID,
 			IndexID:           s.activeIndex.ID,
 			ChunkIndex:        i,
 			Content:           content,
@@ -291,10 +293,13 @@ func (s *Store) InsertIndexedChunks(_ context.Context, versionID, indexID string
 		}
 	}
 	s.chunks[versionID] = kept
+	version := s.versions[versionID]
 	for i, content := range chunks {
 		chunk := store.Chunk{
 			ID:                uuid.NewString(),
 			DocumentVersionID: versionID,
+			DocumentID:        version.DocumentID,
+			CollectionID:      version.CollectionID,
 			IndexID:           indexID,
 			ChunkIndex:        i,
 			Content:           content,

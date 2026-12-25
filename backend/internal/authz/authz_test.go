@@ -34,4 +34,10 @@ func TestPermissionMatrix(t *testing.T) {
 	if !CanWrite(admin, nil).Allowed || !CanAdmin(admin) {
 		t.Fatal("admin must write and administer")
 	}
+	if CanCreateCollection(viewer) {
+		t.Fatal("viewer must not create collections")
+	}
+	if !CanCreateCollection(editor) || !CanCreateCollection(admin) {
+		t.Fatal("editor and admin must create collections")
+	}
 }

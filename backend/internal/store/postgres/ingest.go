@@ -241,13 +241,18 @@ func insertChunks(ctx context.Context, tx pgx.Tx, versionID string, index store.
 	if !tableNamePattern.MatchString(index.PhysicalTable) {
 		return fmt.Errorf("invalid physical table name")
 	}
+	var documentID, collectionID string
+	if err := tx.QueryRow(ctx, `SELECT document_id, collection_id FROM document_versions WHERE id = $1`, versionID).
+		Scan(&documentID, &collectionID); err != nil {
+		return err
+	}
 	for i, content := range chunks {
 		var chunkID string
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO chunks (document_version_id, index_id, chunk_index, content)
-			VALUES ($1, $2, $3, $4)
+			INSERT INTO chunks (document_version_id, document_id, collection_id, index_id, chunk_index, content)
+			VALUES ($1, $2, $3, $4, $5, $6)
 			ON CONFLICT (document_version_id, index_id, chunk_index) DO UPDATE SET content = EXCLUDED.content
-			RETURNING id`, versionID, index.ID, i, content).Scan(&chunkID); err != nil {
+			RETURNING id`, versionID, documentID, collectionID, index.ID, i, content).Scan(&chunkID); err != nil {
 			return err
 		}
 		if i >= len(embeddings) {

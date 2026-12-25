@@ -43,7 +43,11 @@ func (s *Store) PutReadyVersion(_ context.Context, input store.ReadyVersionInput
 	s.ensureDocs()
 
 	if existing, ok := s.versionsByChecksum[checksumKey(input.CollectionID, input.ChecksumSHA256)]; ok {
-		return s.documents[existing.DocumentID], existing, true, nil
+		doc := s.documents[existing.DocumentID]
+		doc.Deleted = false
+		s.documents[doc.ID] = doc
+		s.documentsByName[filenameKey(doc.CollectionID, doc.Filename)] = doc
+		return doc, existing, true, nil
 	}
 
 	doc, ok := s.documentsByName[filenameKey(input.CollectionID, input.Filename)]
@@ -81,6 +85,8 @@ func (s *Store) PutReadyVersion(_ context.Context, input store.ReadyVersionInput
 		chunk := store.Chunk{
 			ID:                uuid.NewString(),
 			DocumentVersionID: version.ID,
+			DocumentID:        doc.ID,
+			CollectionID:      input.CollectionID,
 			IndexID:           s.activeIndex.ID,
 			ChunkIndex:        i,
 			Content:           content,
@@ -205,6 +211,11 @@ func (s *Store) RetrieveLatestReady(_ context.Context, collectionIDs []string, i
 		for _, chunk := range s.chunks[version.ID] {
 			if chunk.IndexID != indexID {
 				continue
+			}
+			if chunk.CollectionID != "" {
+				if _, ok := allowed[chunk.CollectionID]; !ok {
+					continue
+				}
 			}
 			hits = append(hits, store.RetrievalHit{
 				ChunkID:    chunk.ID,

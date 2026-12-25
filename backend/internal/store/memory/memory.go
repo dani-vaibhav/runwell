@@ -155,6 +155,11 @@ func (s *Store) RevokeSession(_ context.Context, id string, revokedAt time.Time)
 func (s *Store) CreateCollection(_ context.Context, collection store.Collection) (store.Collection, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	for _, existing := range s.collections {
+		if existing.Slug == collection.Slug {
+			return store.Collection{}, store.ErrConflict
+		}
+	}
 	if collection.ID == "" {
 		collection.ID = uuid.NewString()
 	}
@@ -169,6 +174,7 @@ func (s *Store) GetCollection(_ context.Context, id string) (store.Collection, e
 	if !ok {
 		return store.Collection{}, store.ErrNotFound
 	}
+	collection.DocumentCount = s.documentCountLocked(id)
 	return collection, nil
 }
 
@@ -177,9 +183,71 @@ func (s *Store) ListCollections(_ context.Context) ([]store.Collection, error) {
 	defer s.mu.Unlock()
 	out := make([]store.Collection, 0, len(s.collections))
 	for _, collection := range s.collections {
+		collection.DocumentCount = s.documentCountLocked(collection.ID)
 		out = append(out, collection)
 	}
 	return out, nil
+}
+
+func (s *Store) UpdateCollection(_ context.Context, collection store.Collection) (store.Collection, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	existing, ok := s.collections[collection.ID]
+	if !ok {
+		return store.Collection{}, store.ErrNotFound
+	}
+	existing.Name = collection.Name
+	s.collections[collection.ID] = existing
+	existing.DocumentCount = s.documentCountLocked(collection.ID)
+	return existing, nil
+}
+
+func (s *Store) DeleteCollection(_ context.Context, id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.collections[id]; !ok {
+		return store.ErrNotFound
+	}
+	delete(s.collections, id)
+	for key, permission := range s.permissions {
+		if permission.CollectionID == id {
+			delete(s.permissions, key)
+		}
+	}
+	s.ensureDocs()
+	for docID, doc := range s.documents {
+		if doc.CollectionID != id {
+			continue
+		}
+		delete(s.documents, docID)
+		delete(s.documentsByName, filenameKey(doc.CollectionID, doc.Filename))
+		for _, version := range s.versionsByDoc[docID] {
+			delete(s.versions, version.ID)
+			delete(s.versionsByChecksum, checksumKey(version.CollectionID, version.ChecksumSHA256))
+			delete(s.chunks, version.ID)
+		}
+		delete(s.versionsByDoc, docID)
+		delete(s.nextVersion, docID)
+	}
+	if s.conversations != nil {
+		for conversationID, conversation := range s.conversations {
+			if conversation.CollectionID == id {
+				delete(s.conversations, conversationID)
+				delete(s.messages, conversationID)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Store) documentCountLocked(collectionID string) int {
+	count := 0
+	for _, doc := range s.documents {
+		if doc.CollectionID == collectionID && !doc.Deleted {
+			count++
+		}
+	}
+	return count
 }
 
 func permKey(collectionID, userID string) string { return collectionID + ":" + userID }

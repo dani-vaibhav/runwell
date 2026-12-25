@@ -94,6 +94,63 @@ func TestPostgresLatestReadyRetrieval(t *testing.T) {
 	}
 }
 
+func TestPostgresChecksumReuseRestoresDeletedDocument(t *testing.T) {
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		t.Skip("DATABASE_URL is not set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	db, err := Open(ctx, dsn)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	if err := migrate.Apply(ctx, db.Pool()); err != nil {
+		db.Close()
+		t.Fatalf("migrate: %v", err)
+	}
+	index, err := db.GetActiveIndex(ctx)
+	if err != nil {
+		index, err = db.EnsureActiveIndex(ctx, store.EmbeddingIndex{
+			Provider: "mock", Model: "mock-embed", Dimensions: 32, PreprocessVersion: "v1",
+		})
+	}
+	if err != nil {
+		db.Close()
+		t.Fatalf("index: %v", err)
+	}
+
+	collection, err := db.CreateCollection(ctx, store.Collection{Slug: "pg-restore-" + time.Now().Format("150405.000"), Name: "PG Restore"})
+	if err != nil {
+		db.Close()
+		t.Fatalf("collection: %v", err)
+	}
+	defer func() {
+		_, _ = db.Pool().Exec(context.Background(), `DELETE FROM collections WHERE id = $1`, collection.ID)
+		db.Close()
+	}()
+
+	checksum := "restore-" + collection.ID
+	doc, _, _, err := db.PutReadyVersion(ctx, store.ReadyVersionInput{
+		CollectionID: collection.ID, Filename: "checkout-failover.md", ChecksumSHA256: checksum,
+		ContentType: "text/markdown", StorageKey: "k-restore", Chunks: []string{"restore me"}, Embeddings: [][]float32{unitVector(index.Dimensions, 0)},
+	})
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if err := db.SoftDeleteDocument(ctx, doc.ID); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	restored, _, reused, err := db.PutReadyVersion(ctx, store.ReadyVersionInput{
+		CollectionID: collection.ID, Filename: "checkout-failover.md", ChecksumSHA256: checksum,
+		ContentType: "text/markdown", StorageKey: "k-restore", Chunks: []string{"restore me"}, Embeddings: [][]float32{unitVector(index.Dimensions, 0)},
+	})
+	if err != nil || !reused || restored.ID != doc.ID || restored.Deleted {
+		t.Fatalf("restore = %+v reused=%v err=%v", restored, reused, err)
+	}
+}
+
 func TestPostgresQueueUploadAndChecksumReuse(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {

@@ -34,3 +34,8 @@ func CanWrite(user store.User, grant *store.Permission) Decision {
 func CanAdmin(user store.User) bool {
 	return user.GlobalRole == store.RoleAdmin
 }
+
+// CanCreateCollection reports whether the user may create a collection.
+func CanCreateCollection(user store.User) bool {
+	return user.GlobalRole == store.RoleAdmin || user.GlobalRole == store.RoleEditor
+}

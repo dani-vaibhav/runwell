@@ -8,6 +8,7 @@ export type Collection = {
   id: string;
   slug: string;
   name: string;
+  document_count?: number;
 };
 
 export type DocumentSummary = {

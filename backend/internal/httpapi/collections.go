@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -11,13 +12,18 @@ import (
 )
 
 type collectionResponse struct {
-	ID   string `json:"id"`
-	Slug string `json:"slug"`
-	Name string `json:"name"`
+	ID            string `json:"id"`
+	Slug          string `json:"slug"`
+	Name          string `json:"name"`
+	DocumentCount int    `json:"document_count"`
 }
 
 type createCollectionRequest struct {
 	Slug string `json:"slug"`
+	Name string `json:"name"`
+}
+
+type updateCollectionRequest struct {
 	Name string `json:"name"`
 }
 
@@ -55,22 +61,25 @@ func (s *Server) handleGetCollection(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateCollection(w http.ResponseWriter, r *http.Request) {
 	user := currentUser(r)
-	if !authz.CanAdmin(user) {
-		WriteError(w, http.StatusForbidden, "forbidden", "administrator access required")
+	if !authz.CanCreateCollection(user) {
+		WriteError(w, http.StatusForbidden, "forbidden", "editor access required")
 		return
 	}
 	var req createCollectionRequest
 	if err := decodeJSON(r, &req); err != nil {
-		WriteError(w, http.StatusBadRequest, "invalid_request", "slug and name are required")
+		WriteError(w, http.StatusBadRequest, "invalid_request", "name is required")
 		return
 	}
-	req.Slug = strings.TrimSpace(req.Slug)
 	req.Name = strings.TrimSpace(req.Name)
-	if req.Slug == "" || req.Name == "" {
-		WriteError(w, http.StatusBadRequest, "invalid_request", "slug and name are required")
+	req.Slug = strings.TrimSpace(req.Slug)
+	if req.Name == "" {
+		WriteError(w, http.StatusBadRequest, "invalid_request", "name is required")
 		return
 	}
-	collection, err := s.store.CreateCollection(r.Context(), store.Collection{Slug: req.Slug, Name: req.Name})
+	if req.Slug == "" {
+		req.Slug = slugify(req.Name)
+	}
+	collection, err := s.createUniqueCollection(r, req.Slug, req.Name)
 	if errors.Is(err, store.ErrConflict) {
 		WriteError(w, http.StatusConflict, "conflict", "collection slug already exists")
 		return
@@ -78,6 +87,16 @@ func (s *Server) handleCreateCollection(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		WriteError(w, http.StatusInternalServerError, "internal_error", "unable to create collection")
 		return
+	}
+	if user.GlobalRole == store.RoleEditor {
+		if err := s.store.UpsertPermission(r.Context(), store.Permission{
+			CollectionID: collection.ID,
+			UserID:       user.ID,
+			Access:       store.AccessEditor,
+		}); err != nil {
+			WriteError(w, http.StatusInternalServerError, "internal_error", "unable to grant collection access")
+			return
+		}
 	}
 	_ = s.store.AppendAudit(r.Context(), store.AuditEvent{
 		ActorUserID:  user.ID,
@@ -87,6 +106,99 @@ func (s *Server) handleCreateCollection(w http.ResponseWriter, r *http.Request) 
 		Metadata:     map[string]string{"slug": collection.Slug},
 	})
 	WriteJSON(w, http.StatusCreated, publicCollection(collection))
+}
+
+func (s *Server) handleUpdateCollection(w http.ResponseWriter, r *http.Request) {
+	collection, ok := s.loadWritableCollection(w, r)
+	if !ok {
+		return
+	}
+	var req updateCollectionRequest
+	if err := decodeJSON(r, &req); err != nil {
+		WriteError(w, http.StatusBadRequest, "invalid_request", "name is required")
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" {
+		WriteError(w, http.StatusBadRequest, "invalid_request", "name is required")
+		return
+	}
+	updated, err := s.store.UpdateCollection(r.Context(), store.Collection{ID: collection.ID, Name: req.Name})
+	if errors.Is(err, store.ErrNotFound) {
+		WriteError(w, http.StatusNotFound, "not_found", "collection not found")
+		return
+	}
+	if err != nil {
+		WriteError(w, http.StatusInternalServerError, "internal_error", "unable to rename collection")
+		return
+	}
+	_ = s.store.AppendAudit(r.Context(), store.AuditEvent{
+		ActorUserID:  currentUser(r).ID,
+		Action:       "collection.rename",
+		ResourceType: "collection",
+		ResourceID:   updated.ID,
+		Metadata:     map[string]string{"name": updated.Name},
+	})
+	WriteJSON(w, http.StatusOK, publicCollection(updated))
+}
+
+func (s *Server) handleDeleteCollection(w http.ResponseWriter, r *http.Request) {
+	collection, ok := s.loadWritableCollection(w, r)
+	if !ok {
+		return
+	}
+	if err := s.store.DeleteCollection(r.Context(), collection.ID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			WriteError(w, http.StatusNotFound, "not_found", "collection not found")
+			return
+		}
+		WriteError(w, http.StatusInternalServerError, "internal_error", "unable to delete collection")
+		return
+	}
+	_ = s.store.AppendAudit(r.Context(), store.AuditEvent{
+		ActorUserID:  currentUser(r).ID,
+		Action:       "collection.delete",
+		ResourceType: "collection",
+		ResourceID:   collection.ID,
+		Metadata:     map[string]string{"slug": collection.Slug},
+	})
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) createUniqueCollection(r *http.Request, slug, name string) (store.Collection, error) {
+	collection, err := s.store.CreateCollection(r.Context(), store.Collection{Slug: slug, Name: name})
+	if !errors.Is(err, store.ErrConflict) {
+		return collection, err
+	}
+	for i := 2; i < 50; i++ {
+		candidate := fmt.Sprintf("%s-%d", slug, i)
+		collection, err = s.store.CreateCollection(r.Context(), store.Collection{Slug: candidate, Name: name})
+		if !errors.Is(err, store.ErrConflict) {
+			return collection, err
+		}
+	}
+	return store.Collection{}, store.ErrConflict
+}
+
+func slugify(name string) string {
+	var b strings.Builder
+	lastDash := false
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			lastDash = false
+			continue
+		}
+		if !lastDash && b.Len() > 0 {
+			b.WriteByte('-')
+			lastDash = true
+		}
+	}
+	slug := strings.Trim(b.String(), "-")
+	if slug == "" {
+		return "collection"
+	}
+	return slug
 }
 
 func (s *Server) loadReadableCollection(w http.ResponseWriter, r *http.Request) (store.Collection, bool) {
@@ -149,5 +261,10 @@ func (s *Server) auditBypass(r *http.Request, action, collectionID string) {
 }
 
 func publicCollection(collection store.Collection) collectionResponse {
-	return collectionResponse{ID: collection.ID, Slug: collection.Slug, Name: collection.Name}
+	return collectionResponse{
+		ID:            collection.ID,
+		Slug:          collection.Slug,
+		Name:          collection.Name,
+		DocumentCount: collection.DocumentCount,
+	}
 }

@@ -44,9 +44,10 @@ type Session struct {
 
 // Collection is a named knowledge grouping.
 type Collection struct {
-	ID   string
-	Slug string
-	Name string
+	ID            string
+	Slug          string
+	Name          string
+	DocumentCount int
 }
 
 // Permission grants a user access to one collection.
@@ -118,6 +119,8 @@ type EmbeddingIndex struct {
 type Chunk struct {
 	ID                string
 	DocumentVersionID string
+	DocumentID        string
+	CollectionID      string
 	IndexID           string
 	ChunkIndex        int
 	Content           string
@@ -213,6 +216,8 @@ type Store interface {
 	CreateCollection(ctx context.Context, collection Collection) (Collection, error)
 	GetCollection(ctx context.Context, id string) (Collection, error)
 	ListCollections(ctx context.Context) ([]Collection, error)
+	UpdateCollection(ctx context.Context, collection Collection) (Collection, error)
+	DeleteCollection(ctx context.Context, id string) error
 	UpsertPermission(ctx context.Context, permission Permission) error
 	GetPermission(ctx context.Context, collectionID, userID string) (Permission, error)
 	ListPermissionsForUser(ctx context.Context, userID string) ([]Permission, error)

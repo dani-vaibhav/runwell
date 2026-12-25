@@ -176,13 +176,23 @@ func (s *Store) CreateCollection(ctx context.Context, collection store.Collectio
 
 func (s *Store) GetCollection(ctx context.Context, id string) (store.Collection, error) {
 	var collection store.Collection
-	err := s.pool.QueryRow(ctx, `SELECT id, slug, name FROM collections WHERE id = $1`, id).
-		Scan(&collection.ID, &collection.Slug, &collection.Name)
+	err := s.pool.QueryRow(ctx, `
+		SELECT c.id, c.slug, c.name, COUNT(d.id) FILTER (WHERE d.deleted_at IS NULL)
+		FROM collections c
+		LEFT JOIN documents d ON d.collection_id = c.id
+		WHERE c.id = $1
+		GROUP BY c.id, c.slug, c.name`, id).
+		Scan(&collection.ID, &collection.Slug, &collection.Name, &collection.DocumentCount)
 	return collection, mapErr(err)
 }
 
 func (s *Store) ListCollections(ctx context.Context) ([]store.Collection, error) {
-	rows, err := s.pool.Query(ctx, `SELECT id, slug, name FROM collections ORDER BY name`)
+	rows, err := s.pool.Query(ctx, `
+		SELECT c.id, c.slug, c.name, COUNT(d.id) FILTER (WHERE d.deleted_at IS NULL)
+		FROM collections c
+		LEFT JOIN documents d ON d.collection_id = c.id
+		GROUP BY c.id, c.slug, c.name
+		ORDER BY c.name`)
 	if err != nil {
 		return nil, err
 	}
@@ -190,12 +200,42 @@ func (s *Store) ListCollections(ctx context.Context) ([]store.Collection, error)
 	var collections []store.Collection
 	for rows.Next() {
 		var collection store.Collection
-		if err := rows.Scan(&collection.ID, &collection.Slug, &collection.Name); err != nil {
+		if err := rows.Scan(&collection.ID, &collection.Slug, &collection.Name, &collection.DocumentCount); err != nil {
 			return nil, err
 		}
 		collections = append(collections, collection)
 	}
 	return collections, rows.Err()
+}
+
+func (s *Store) UpdateCollection(ctx context.Context, collection store.Collection) (store.Collection, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE collections SET name = $2 WHERE id = $1`, collection.ID, collection.Name)
+	if err != nil {
+		return store.Collection{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return store.Collection{}, store.ErrNotFound
+	}
+	return s.GetCollection(ctx, collection.ID)
+}
+
+func (s *Store) DeleteCollection(ctx context.Context, id string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `UPDATE documents SET current_ready_version_id = NULL WHERE collection_id = $1`, id); err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `DELETE FROM collections WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return store.ErrNotFound
+	}
+	return tx.Commit(ctx)
 }
 
 func (s *Store) UpsertPermission(ctx context.Context, permission store.Permission) error {

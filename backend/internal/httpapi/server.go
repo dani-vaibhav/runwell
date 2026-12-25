@@ -158,6 +158,8 @@ func (s *Server) routes() http.Handler {
 					r.Get("/collections", s.handleListCollections)
 					r.Get("/collections/{collectionID}", s.handleGetCollection)
 					r.Post("/collections", s.handleCreateCollection)
+					r.Patch("/collections/{collectionID}", s.handleUpdateCollection)
+					r.Delete("/collections/{collectionID}", s.handleDeleteCollection)
 					r.Get("/collections/{collectionID}/documents", s.handleListDocuments)
 					r.With(s.limitUploads).Post("/collections/{collectionID}/documents", s.handleUploadDocument)
 					r.Delete("/collections/{collectionID}/documents/{documentID}", s.handleDeleteDocument)

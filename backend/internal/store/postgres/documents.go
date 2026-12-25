@@ -82,6 +82,9 @@ func (s *Store) GetActiveIndex(ctx context.Context) (store.EmbeddingIndex, error
 
 func (s *Store) PutReadyVersion(ctx context.Context, input store.ReadyVersionInput) (store.Document, store.DocumentVersion, bool, error) {
 	if existing, err := s.GetVersionByChecksum(ctx, input.CollectionID, input.ChecksumSHA256); err == nil {
+		if _, err := s.pool.Exec(ctx, `UPDATE documents SET deleted_at = NULL WHERE id = $1`, existing.DocumentID); err != nil {
+			return store.Document{}, store.DocumentVersion{}, false, err
+		}
 		doc, docErr := s.GetDocument(ctx, existing.DocumentID)
 		return doc, existing, true, docErr
 	} else if !errors.Is(err, store.ErrNotFound) {
@@ -152,8 +155,8 @@ func (s *Store) PutReadyVersion(ctx context.Context, input store.ReadyVersionInp
 	for i, content := range input.Chunks {
 		var chunkID string
 		if err := tx.QueryRow(ctx, `
-			INSERT INTO chunks (document_version_id, index_id, chunk_index, content)
-			VALUES ($1, $2, $3, $4) RETURNING id`, version.ID, index.ID, i, content).Scan(&chunkID); err != nil {
+			INSERT INTO chunks (document_version_id, document_id, collection_id, index_id, chunk_index, content)
+			VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`, version.ID, doc.ID, input.CollectionID, index.ID, i, content).Scan(&chunkID); err != nil {
 			return store.Document{}, store.DocumentVersion{}, false, err
 		}
 		if i >= len(input.Embeddings) {
@@ -294,6 +297,7 @@ func (s *Store) RetrieveLatestReady(ctx context.Context, collectionIDs []string,
 			JOIN chunks c ON c.document_version_id = v.id AND c.index_id = $2
 			JOIN %s e ON e.chunk_id = c.id
 			WHERE d.collection_id = ANY($3)
+			  AND c.collection_id = ANY($3)
 			  AND d.deleted_at IS NULL
 			  AND v.status = 'ready'
 		)
