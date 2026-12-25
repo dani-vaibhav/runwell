@@ -28,6 +28,7 @@ config:
   ollamaBaseURL: http://host.k3d.internal:11434
   ollamaChatModel: gemma3:latest
   ollamaEmbeddingModel: nomic-embed-text
+  ollamaVisionModel: ""
   fileStorageDir: /var/lib/runwell/uploads
   embeddingDimensions: "32"
   preprocessVersion: v1
@@ -58,6 +59,7 @@ ingress:
 networkPolicy:
   enabled: true
   allowHTTPSEgress: false
+  allowOllamaEgress: false
 
 nodeSelector:
   frontend: frontend

@@ -10,13 +10,14 @@ data:
   APP_ENV: development
   HTTP_ADDR: ":8080"
   PUBLIC_ORIGIN: http://runwell.localhost
-  AI_PROVIDER: mock
+  AI_PROVIDER: ollama
   LOG_LEVEL: info
   OLLAMA_BASE_URL: http://host.k3d.internal:11434
   OLLAMA_CHAT_MODEL: gemma3:latest
   OLLAMA_EMBEDDING_MODEL: nomic-embed-text
+  OLLAMA_VISION_MODEL: gemma3:latest
   FILE_STORAGE_DIR: /var/lib/runwell/uploads
-  EMBEDDING_DIMENSIONS: "32"
+  EMBEDDING_DIMENSIONS: "768"
   PREPROCESS_VERSION: v1
   COOKIE_SECURE: "false"
   AUTH_BOOTSTRAP: "true"

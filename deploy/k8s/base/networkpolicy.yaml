@@ -92,6 +92,25 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: allow-api-to-ollama
+  namespace: runwell
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: runwell-api
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 11434
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: allow-migrate-to-postgres
   namespace: runwell
 spec:
@@ -148,6 +167,25 @@ spec:
       ports:
         - protocol: TCP
           port: 5432
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-worker-to-ollama
+  namespace: runwell
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: runwell-worker
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+      ports:
+        - protocol: TCP
+          port: 11434
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

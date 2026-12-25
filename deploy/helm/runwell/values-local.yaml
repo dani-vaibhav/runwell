@@ -1,8 +1,12 @@
-# Local k3d defaults. Mock providers keep the cluster independent of Ollama.
+# Local k3d defaults. Use the user-managed macOS Ollama service when it is reachable.
 config:
   appEnv: development
   publicOrigin: http://runwell.localhost
-  aiProvider: mock
+  aiProvider: ollama
+  ollamaChatModel: gemma3:latest
+  ollamaEmbeddingModel: nomic-embed-text
+  ollamaVisionModel: gemma3:latest
+  embeddingDimensions: "768"
   cookieSecure: "false"
   authBootstrap: "true"
 
@@ -11,3 +15,4 @@ secrets:
 
 networkPolicy:
   allowHTTPSEgress: false
+  allowOllamaEgress: true

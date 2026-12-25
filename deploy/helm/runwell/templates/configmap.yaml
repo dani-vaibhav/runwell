@@ -15,6 +15,7 @@ data:
   OLLAMA_BASE_URL: {{ .Values.config.ollamaBaseURL | quote }}
   OLLAMA_CHAT_MODEL: {{ .Values.config.ollamaChatModel | quote }}
   OLLAMA_EMBEDDING_MODEL: {{ .Values.config.ollamaEmbeddingModel | quote }}
+  OLLAMA_VISION_MODEL: {{ .Values.config.ollamaVisionModel | quote }}
   FILE_STORAGE_DIR: {{ .Values.config.fileStorageDir | quote }}
   EMBEDDING_DIMENSIONS: {{ .Values.config.embeddingDimensions | quote }}
   PREPROCESS_VERSION: {{ .Values.config.preprocessVersion | quote }}
