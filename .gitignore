@@ -16,3 +16,7 @@ Thumbs.db
 .vscode/
 *.swp
 *~
+
+# Local editor files
+go.work
+go.work.sum
