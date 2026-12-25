@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from "react";
+import { useSearchParams } from "react-router-dom";
 import {
   api,
   logout,
@@ -13,6 +14,11 @@ import {
   type Message,
   type User,
 } from "../api";
+import { CitationList } from "../citations";
+import { MarkdownMessage } from "../markdown";
+import { CollectionsNav } from "./CollectionsNav";
+
+const collectionStorageKey = "runwell.collectionID";
 
 type Props = {
   user: User;
@@ -20,9 +26,12 @@ type Props = {
 };
 
 export function WorkspacePage({ user, onLogout }: Props) {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [collections, setCollections] = useState<Collection[]>([]);
   const [collectionID, setCollectionID] = useState("");
   const [documents, setDocuments] = useState<DocumentSummary[]>([]);
+  const [documentsByCollection, setDocumentsByCollection] = useState<Record<string, DocumentSummary[]>>({});
+  const [pendingDocument, setPendingDocument] = useState<DocumentSummary | null>(null);
   const [selectedDocument, setSelectedDocument] = useState<DocumentSummary | null>(null);
   const [versions, setVersions] = useState<DocumentVersion[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -39,6 +48,7 @@ export function WorkspacePage({ user, onLogout }: Props) {
   const [profileOpen, setProfileOpen] = useState(false);
   const allowedUpload = ".txt,.md,.markdown,.csv,.log,.json,.png,.jpg,.jpeg";
   const canWrite = user.global_role === "editor" || user.global_role === "admin";
+  const canManageCollections = canWrite;
   const isAdmin = user.global_role === "admin";
   const profileInitials = user.email.slice(0, 1).toUpperCase();
 
@@ -71,14 +81,36 @@ export function WorkspacePage({ user, onLogout }: Props) {
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [profileOpen]);
 
-  async function loadCollections() {
+  function rememberCollection(id: string) {
+    setCollectionID(id);
+    if (id) {
+      sessionStorage.setItem(collectionStorageKey, id);
+      setSearchParams({ collection: id }, { replace: true });
+      return;
+    }
+    sessionStorage.removeItem(collectionStorageKey);
+    setSearchParams({}, { replace: true });
+  }
+
+  async function loadCollections(preferredID = collectionID) {
     try {
       const body = await api<{ collections: Collection[] }>("/api/v1/collections");
-      const nextCollections = body.collections ?? [];
+      const nextCollections = [...(body.collections ?? [])].sort((a, b) => a.name.localeCompare(b.name));
       setCollections(nextCollections);
-      if (!collectionID && nextCollections[0]) {
-        setCollectionID(nextCollections[0].id);
+      const savedID = preferredID || searchParams.get("collection") || sessionStorage.getItem(collectionStorageKey) || "";
+      const nextID = nextCollections.some((collection) => collection.id === savedID) ? savedID : (nextCollections[0]?.id ?? "");
+      if (nextID !== collectionID) {
+        rememberCollection(nextID);
+      } else if (nextID) {
+        sessionStorage.setItem(collectionStorageKey, nextID);
       }
+      const docsEntries = await Promise.all(
+        nextCollections.map(async (collection) => {
+          const docs = await api<{ documents: DocumentSummary[] }>(`/api/v1/collections/${collection.id}/documents`);
+          return [collection.id, docs.documents ?? []] as const;
+        }),
+      );
+      setDocumentsByCollection(Object.fromEntries(docsEntries));
       if (isAdmin) {
         const indexBody = await api<{ indexes: IndexInfo[] }>("/api/v1/admin/indexes");
         setIndexes(indexBody.indexes ?? []);
@@ -94,15 +126,53 @@ export function WorkspacePage({ user, onLogout }: Props) {
         api<{ documents: DocumentSummary[] }>(`/api/v1/collections/${id}/documents`),
         api<{ conversations: Conversation[] }>(`/api/v1/collections/${id}/conversations`),
       ]);
-      setDocuments(docs.documents ?? []);
+      const nextDocuments = docs.documents ?? [];
+      setDocuments(nextDocuments);
+      setDocumentsByCollection((current) => ({ ...current, [id]: nextDocuments }));
+      setCollections((current) =>
+        current.map((collection) => (collection.id === id ? { ...collection, document_count: nextDocuments.length } : collection)),
+      );
       setConversations(chats.conversations ?? []);
       setSelectedDocument(null);
       setVersions([]);
       setConversationID("");
       setMessages([]);
       setCitations([]);
+      if (pendingDocument && pendingDocument.collection_id === id) {
+        await openDocument(pendingDocument);
+        setPendingDocument(null);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unable to load collection");
+    }
+  }
+
+  async function handleCreateCollection(name: string) {
+    const created = await api<Collection>("/api/v1/collections", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    });
+    await loadCollections(created.id);
+    rememberCollection(created.id);
+  }
+
+  async function handleRenameCollection(id: string, name: string) {
+    await api<Collection>(`/api/v1/collections/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    });
+    await loadCollections(collectionID);
+  }
+
+  async function handleDeleteCollection(id: string) {
+    await api<void>(`/api/v1/collections/${id}`, { method: "DELETE" });
+    const remaining = collections.filter((collection) => collection.id !== id);
+    const nextID = collectionID === id ? (remaining[0]?.id ?? "") : collectionID;
+    await loadCollections(nextID);
+    rememberCollection(nextID);
+    if (!nextID) {
+      setDocuments([]);
+      setConversations([]);
     }
   }
 
@@ -334,26 +404,29 @@ export function WorkspacePage({ user, onLogout }: Props) {
 
       {error ? <p className="mx-auto max-w-7xl px-6 pt-4 text-sm text-rose-700">{error}</p> : null}
 
-      <main className="mx-auto grid max-w-7xl gap-6 px-6 py-6 lg:grid-cols-[220px_1fr_1fr]">
-        <aside className="rounded-2xl border border-slate-200 bg-white p-4">
-          <h2 className="text-sm font-semibold text-slate-700">Collections</h2>
-          <div className="mt-3 space-y-2">
-            {collections.map((collection) => (
-              <button
-                key={collection.id}
-                className={`block w-full rounded-lg px-3 py-2 text-left text-sm ${
-                  collection.id === collectionID ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-700"
-                }`}
-                onClick={() => {
-                  setError("");
-                  setCollectionID(collection.id);
-                }}
-              >
-                {collection.name}
-              </button>
-            ))}
-          </div>
-        </aside>
+      <main className="mx-auto grid max-w-7xl gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[260px_1fr_1fr]">
+        <CollectionsNav
+          collections={collections}
+          selectedID={collectionID}
+          documentsByCollection={documentsByCollection}
+          canManage={canManageCollections}
+          onSelect={(id) => {
+            setError("");
+            rememberCollection(id);
+          }}
+          onOpenDocument={(id, document) => {
+            setError("");
+            if (id !== collectionID) {
+              setPendingDocument(document);
+              rememberCollection(id);
+              return;
+            }
+            void openDocument(document);
+          }}
+          onCreate={handleCreateCollection}
+          onRename={handleRenameCollection}
+          onDelete={handleDeleteCollection}
+        />
 
         <section className="rounded-2xl border border-slate-200 bg-white p-4">
           <div className="flex items-center justify-between">
@@ -394,20 +467,26 @@ export function WorkspacePage({ user, onLogout }: Props) {
           ) : (
             <p className="mt-4 text-sm text-slate-500">Viewers can read granted collections and cannot upload.</p>
           )}
-          <ul className="mt-4 divide-y divide-slate-100">
-            {documents.map((document) => (
-              <li key={document.id} className="flex items-center justify-between py-3">
-                <button className="text-left text-sm font-medium text-slate-800" onClick={() => void openDocument(document)}>
-                  {document.filename}
-                </button>
-                {canWrite ? (
-                  <button className="text-xs text-rose-700" onClick={() => void handleDelete(document)}>
-                    Delete
+          {!collectionID ? (
+            <p className="mt-4 text-sm text-slate-500">Select a collection to view its documents.</p>
+          ) : documents.length === 0 ? (
+            <p className="mt-4 text-sm text-slate-500">This collection has no documents yet.</p>
+          ) : (
+            <ul className="mt-4 divide-y divide-slate-100">
+              {documents.map((document) => (
+                <li key={document.id} className="flex items-center justify-between py-3">
+                  <button className="text-left text-sm font-medium text-slate-800" onClick={() => void openDocument(document)}>
+                    {document.filename}
                   </button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+                  {canWrite ? (
+                    <button className="text-xs text-rose-700" onClick={() => void handleDelete(document)}>
+                      Delete
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
           {selectedDocument ? (
             <div className="mt-4 rounded-xl bg-slate-50 p-3">
               <h3 className="text-sm font-semibold">Version history</h3>
@@ -435,27 +514,19 @@ export function WorkspacePage({ user, onLogout }: Props) {
               </button>
             ))}
           </div>
-          <div className="mt-4 max-h-80 space-y-3 overflow-y-auto">
+          <div className="mt-4 max-h-[28rem] space-y-3 overflow-y-auto">
             {messages.map((message) => (
               <article key={message.id} className="rounded-xl bg-slate-50 p-3 text-sm">
                 <p className="text-xs font-medium uppercase tracking-wide text-slate-500">{message.role}</p>
-                <p className="mt-1 whitespace-pre-wrap">{message.content}</p>
+                {message.role === "assistant" ? (
+                  <MarkdownMessage text={message.content} />
+                ) : (
+                  <p className="mt-1 whitespace-pre-wrap">{message.content}</p>
+                )}
               </article>
             ))}
           </div>
-          {citations.length > 0 ? (
-            <div className="mt-4 rounded-xl border border-teal-100 bg-teal-50 p-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-teal-800">Citations</h3>
-              <ul className="mt-2 space-y-2 text-xs text-slate-700">
-                {citations.map((citation) => (
-                  <li key={citation.chunk_id}>
-                    <span className="font-medium">{citation.filename}</span>
-                    <p className="mt-1">{citation.content}</p>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
+          <CitationList citations={citations} />
           <form className="mt-4 space-y-2" onSubmit={(event) => void handleAsk(event)}>
             <textarea
               className="h-24 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
