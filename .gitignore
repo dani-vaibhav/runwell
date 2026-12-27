@@ -20,3 +20,6 @@ Thumbs.db
 # Local editor files
 go.work
 go.work.sum
+
+# Local study notes
+notes/
